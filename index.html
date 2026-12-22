@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<title>Grim'APP</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#123d2d"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Grim'APP"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%;margin:0}body{background:#123d2d;color:#fff;font:17px/1.45 system-ui,-apple-system,Roboto,sans-serif;-webkit-text-size-adjust:100%}
+main{min-height:100%;max-width:520px;margin:0 auto;padding:calc(24px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px}
+h1{margin:0;font-size:1.7rem}p{margin:0}button,input{font:inherit}
+button{cursor:pointer}:focus-visible{outline:3px solid #f2c14e;outline-offset:2px}
+#gate form{display:flex;flex-direction:column;gap:12px;margin-top:16px}#gate label{font-weight:700}
+#gate input{padding:13px 14px;border-radius:12px;border:2px solid #8fb8a6;background:#fff;color:#16221c;font-size:18px;width:100%}
+.main{min-height:50px;border:0;border-radius:25px;background:#f2c14e;color:#16221c;font-weight:700;padding:0 20px}.main:disabled{opacity:.6}
+#msg{min-height:1.5em;color:#ffd9cf}
+.foot{font-size:.9rem;color:#cfe3d9}
+</style></head><body>
+<main id="gate" hidden><h1>Grim'APP</h1><form id="f"><label for="pw">Mot de passe</label><input id="pw" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required><button class="main" id="go">Entrer</button><p id="msg" role="alert"></p></form></main>
+<main id="app" hidden></main>
+<script>
+(() => {
+  const $ = s => document.querySelector(s), te = new TextEncoder();
+  const idb = (mode, fn) => new Promise((ok, no) => { const r = indexedDB.open("grimapp", 1); r.onupgradeneeded = () => r.result.createObjectStore("k"); r.onerror = () => no(r.error); r.onsuccess = () => { const t = r.result.transaction("k", mode), q = fn(t.objectStore("k")); t.oncomplete = () => { ok(q && q.result); r.result.close(); }; t.onerror = () => no(t.error); }; });
+  const norm = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  let raw;
+  const data = async () => raw || (raw = new Uint8Array(await (await fetch("grimapp.bin")).arrayBuffer()));
+  // fichier : sel (16) + iv (12) + contenu chiffré AES-GCM
+  const derive = async pw => { const d = await data(), b = await crypto.subtle.importKey("raw", te.encode(norm(pw)), "PBKDF2", false, ["deriveKey"]); return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: d.slice(0, 16), iterations: 600000 }, b, { name: "AES-GCM", length: 256 }, false, ["decrypt"]); };
+  const open = async key => { const d = await data(); return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d.slice(16, 28) }, key, d.slice(28))); };
+  const start = js => { $("#gate").hidden = true; $("#app").hidden = false; const s = document.createElement("script"); s.textContent = js; document.body.appendChild(s); };
+  const gate = () => { $("#gate").hidden = false; $("#pw").focus(); };
+  window.grimLock = async () => { try { await idb("readwrite", s => s.delete("key")); } catch (e) {} location.reload(); };
+  $("#f").onsubmit = async e => { e.preventDefault(); const b = $("#go"), m = $("#msg"); b.disabled = true; b.textContent = "Ouverture…"; m.textContent = "";
+    try { await data(); } catch (x) { m.textContent = "Il faut du réseau pour la première ouverture."; b.disabled = false; b.textContent = "Entrer"; return; }
+    try { const k = await derive($("#pw").value), js = await open(k); try { await idb("readwrite", s => s.put(k, "key")); } catch (x) {} start(js); }
+    catch (x) { m.textContent = "Mot de passe incorrect."; b.disabled = false; b.textContent = "Entrer"; $("#pw").select(); } };
+  (async () => { try { const k = await idb("readonly", s => s.get("key")); if (k) { start(await open(k)); return; } } catch (e) {} gate(); })();
+  // hors ligne + mises à jour
+  if ("serviceWorker" in navigator) {
+    let had = !!navigator.serviceWorker.controller, asked = false;
+    const tell = (n, v) => { window[n] = v; dispatchEvent(new Event("grimstate")); };
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (asked) location.reload(); });
+    navigator.serviceWorker.register("sw.js").then(r => {
+      window.grimUpdate = () => { asked = true; r.waiting && r.waiting.postMessage("go"); };
+      const chk = () => { if (r.waiting && r.active) tell("grimWaiting", true); };
+      chk(); r.addEventListener("updatefound", () => { const w = r.installing; w && w.addEventListener("statechange", chk); });
+      const upd = () => { if (navigator.onLine) r.update().catch(() => {}); }; if (had) upd();
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) upd(); });
+    }).catch(() => {});
+    navigator.serviceWorker.ready.then(() => tell("grimOffline", true));
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  }
+})();
+</script></body></html>
