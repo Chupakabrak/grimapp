@@ -1,4 +1,4 @@
-const V = "grimapp-v-2d9c2359c7", M = "grimapp-mp-1da44661f2"; // M : détection de l'œil (gros fichiers, retéléchargés seulement s'ils changent)
+const V = "grimapp-v-709f5422f7", M = "grimapp-mp-1da44661f2"; // M : détection de l'œil (gros fichiers, retéléchargés seulement s'ils changent)
 const FILES = ["./", "index.html", "grimapp.bin", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png", "icon-mask.png"], MP = ["bundle.js", "loader.js", "vision.wasm", "face.bin"];
 const fill = async (n, l) => { const c = await caches.open(n); for (const f of l) { if (n === M && await c.match(f)) continue; await c.add(new Request(f, { cache: "reload" })); } };
 self.addEventListener("install", e => e.waitUntil(fill(V, FILES).then(() => fill(M, MP))));
